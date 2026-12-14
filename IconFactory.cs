@@ -49,18 +49,6 @@ internal static class IconFactory
                 g.DrawArc(pen, rect, -90, sweep);
             }
 
-            // Percentage label centered inside the ring
-            var label = fiveHourPercent >= 99.5 ? "99" : ((int)Math.Round(fiveHourPercent)).ToString();
-            using var font = new Font("Segoe UI", label.Length > 1 ? 8.5f : 10f, FontStyle.Bold, GraphicsUnit.Point);
-            var size = g.MeasureString(label, font);
-            using var textBrush = new SolidBrush(Color.White);
-            using var format = new StringFormat
-            {
-                Alignment = StringAlignment.Center,
-                LineAlignment = StringAlignment.Center
-            };
-            g.DrawString(label, font, textBrush, new RectangleF(0, 0, IconSize, IconSize), format);
-
             // Weekly indicator: outer thin arc, only when its severity differs
             var weeklyColor = sevenDayPercent >= 90 ? CriticalColor : sevenDayPercent >= 75 ? WarnColor : OkColor;
             if (weeklyColor != color)
