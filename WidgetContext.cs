@@ -17,6 +17,7 @@ public sealed class WidgetContext : ApplicationContext
     private WidgetState _state = WidgetState.Loading;
     private string _statusMessage = "Fetching usage…";
     private Icon? _currentIcon;
+    private string? _currentIconKey;
     private DateTime _nextRetry = DateTime.MinValue;
     private readonly Random _jitter = new();
 
@@ -27,10 +28,12 @@ public sealed class WidgetContext : ApplicationContext
         _client = new ClaudeUsageClient(_auth);
         _auth.AuthFailed += OnAuthFailed;
 
+        _currentIcon = IconFactory.BuildPlaceholderIcon();
+        _currentIconKey = "loading";
         _trayIcon = new NotifyIcon
         {
             Text = "Claude usage: loading…",
-            Icon = IconFactory.BuildPlaceholderIcon(),
+            Icon = _currentIcon,
             Visible = true,
             ContextMenuStrip = BuildMenu()
         };
@@ -102,17 +105,20 @@ public sealed class WidgetContext : ApplicationContext
         {
             case WidgetState.Loading:
                 _trayIcon.Text = "Claude usage: loading…";
-                SwapIcon(IconFactory.BuildPlaceholderIcon());
+                SwapIcon("loading", IconFactory.BuildPlaceholderIcon);
                 break;
             case WidgetState.Error:
                 _trayIcon.Text = TruncateTooltip("Claude usage: error — see popup");
-                SwapIcon(IconFactory.BuildErrorIcon());
+                SwapIcon("error", IconFactory.BuildErrorIcon);
                 break;
             case WidgetState.Ok when snapshot is not null:
                 var remaining = snapshot.TimeUntilFiveHourReset;
                 var text = $"Claude {snapshot.FiveHourPercent:F0}% · resets in {FormatDuration(remaining)}";
                 _trayIcon.Text = TruncateTooltip(text);
-                SwapIcon(IconFactory.BuildRingIcon(snapshot.FiveHourPercent, snapshot.SevenDayPercent));
+                var five = snapshot.FiveHourPercent;
+                var seven = snapshot.SevenDayPercent;
+                SwapIcon(FormattableString.Invariant($"ring:{five:F1}:{seven:F1}"),
+                    () => IconFactory.BuildRingIcon(five, seven));
                 break;
         }
     }
@@ -152,8 +158,16 @@ public sealed class WidgetContext : ApplicationContext
         popup.Location = new Point(Math.Max(x, working.Left), y);
     }
 
-    private void SwapIcon(Icon newIcon)
+    private void SwapIcon(string key, Func<Icon> build)
     {
+        // Render() runs every second; only rebuild the icon when its look changes.
+        if (_currentIcon is not null && key == _currentIconKey)
+        {
+            return;
+        }
+
+        var newIcon = build();
+        _currentIconKey = key;
         var old = _currentIcon;
         _trayIcon.Icon = newIcon;
         _currentIcon = newIcon;

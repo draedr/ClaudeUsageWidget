@@ -91,15 +91,18 @@ internal static class IconFactory
 
     private static Icon IconFromBitmap(Bitmap bmp)
     {
+        // Icon.FromHandle does NOT take ownership of the HICON, so disposing the
+        // returned Icon never frees it. Clone into an Icon that owns its own
+        // handle (copied via CopyImage) and destroy the temporary HICON here.
         var ptr = bmp.GetHicon();
         try
         {
-            return Icon.FromHandle(ptr);
+            using var unowned = Icon.FromHandle(ptr);
+            return (Icon)unowned.Clone();
         }
-        catch
+        finally
         {
             NativeMethods.DestroyIcon(ptr);
-            throw;
         }
     }
 
