@@ -13,7 +13,8 @@ Works on **Windows 10 and Windows 11**.
   - A thin outer arc indicates the 7-day rolling window when its severity differs from the 5-hour one.
 - **Tooltip (hover)** — `Claude 60% · resets in 1h 7m`, updated every second.
 - **Popup (left-click)** — a large ring with the exact percentage, the 5-hour reset countdown, weekly usage with its reset time, and a *Refresh now* button. Styled to match Claude desktop's usage indicator, with rounded corners on Windows 11.
-- **Context menu (right-click)** — *Refresh now* / *Exit*.
+- **Block reset notifications** — a Windows notification when the 5-hour block resets, and when a new block starts (with its reset time). Clicking it opens the popup. Toggle with *Notify on block reset* in the context menu.
+- **Context menu (right-click)** — *Refresh now* / *Notify on block reset* / *Exit*.
 
 ## How it works
 
@@ -74,7 +75,8 @@ Either of:
 | Launch `ClaudeUsageWidget.exe` | Tray icon appears and fetches immediately |
 | Hover | Percentage + time until reset |
 | Left-click | Popup with ring, countdowns, refresh button |
-| Right-click | Menu: Refresh now / Exit |
+| Right-click | Menu: Refresh now / Notify on block reset / Exit |
+| Block resets / new block starts | Windows notification (click to open the popup) |
 | `ClaudeUsageWidget.exe --probe` | Console mode: fetch once and print raw + parsed usage (for debugging) |
 
 ## Project structure
@@ -85,7 +87,9 @@ Either of:
 | `CredentialsStore.cs` | Reads `~/.claude/.credentials.json`; atomic, section-preserving token rotation writes |
 | `ClaudeAuthService.cs` | OAuth token refresh, 401-retry semantics, safe refresh-token persistence |
 | `ClaudeUsageClient.cs` | Usage endpoint client and snapshot model |
-| `WidgetContext.cs` | Tray icon lifecycle, polling, timers, system events |
+| `WidgetContext.cs` | Tray icon lifecycle, polling, timers, system events, notifications |
+| `BlockTransitionTracker.cs` | Detects 5-hour block end / new block transitions (deduplicated) |
+| `WidgetSettings.cs` | User preferences in `%APPDATA%\ClaudeUsageWidget\settings.json` |
 | `IconFactory.cs` | Dynamic ring icon rendering (GDI+), icon handle cleanup |
 | `UsagePopupForm.cs` | The flyout window, Claude-desktop-styled, Win10/11 compatible |
 

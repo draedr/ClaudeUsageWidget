@@ -19,7 +19,12 @@ public sealed class UsageSnapshot
     /// <summary>When this snapshot was fetched (local time).</summary>
     public DateTimeOffset FetchedAt { get; init; } = DateTimeOffset.Now;
 
-    public TimeSpan TimeUntilFiveHourReset => FiveHourResetsAt - DateTimeOffset.UtcNow;
+    public TimeSpan TimeUntilFiveHourReset => HasActiveFiveHourBlock
+        ? FiveHourResetsAt - DateTimeOffset.UtcNow
+        : TimeSpan.Zero;
+
+    /// <summary>False when the API reported no reset time (no block running, e.g. after an idle period).</summary>
+    public bool HasActiveFiveHourBlock => FiveHourResetsAt != DateTimeOffset.MaxValue;
 }
 
 public sealed class ClaudeUsageClient

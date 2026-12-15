@@ -187,11 +187,14 @@ public sealed class UsagePopupForm : Form
         if (snapshot is not null)
         {
             var remaining = snapshot.TimeUntilFiveHourReset;
-            _countdownLabel.Text = remaining < TimeSpan.Zero
-                ? "5-hour block: resetting…"
-                : $"5-hour block resets in {WidgetContext.FormatDuration(remaining)}";
-            _weeklyLabel.Text =
-                $"Weekly: {snapshot.SevenDayPercent:F0}% used · resets {snapshot.SevenDayResetsAt.LocalDateTime:ddd HH:mm}";
+            _countdownLabel.Text = !snapshot.HasActiveFiveHourBlock
+                ? "No active 5-hour block"
+                : remaining <= TimeSpan.Zero
+                    ? "5-hour block: resetting…"
+                    : $"5-hour block resets in {WidgetContext.FormatDuration(remaining)}";
+            _weeklyLabel.Text = snapshot.SevenDayResetsAt == DateTimeOffset.MaxValue
+                ? $"Weekly: {snapshot.SevenDayPercent:F0}% used"
+                : $"Weekly: {snapshot.SevenDayPercent:F0}% used · resets {snapshot.SevenDayResetsAt.LocalDateTime:ddd HH:mm}";
             _statusLabel.Text = statusMessage;
         }
         else

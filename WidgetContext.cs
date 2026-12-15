@@ -20,6 +20,10 @@ public sealed class WidgetContext : ApplicationContext
     private string? _currentIconKey;
     private DateTime _nextRetry = DateTime.MinValue;
     private readonly Random _jitter = new();
+    private readonly BlockTransitionTracker _blockTracker = new();
+    private readonly WidgetSettings _settings = WidgetSettings.Load();
+    // One-shot: re-poll shortly after a block ends so the icon/tooltip catch up.
+    private readonly System.Windows.Forms.Timer _afterResetTimer = new() { Interval = 30 * 1000 };
 
     public enum WidgetState { Loading, Ok, Error }
 
@@ -38,6 +42,20 @@ public sealed class WidgetContext : ApplicationContext
             ContextMenuStrip = BuildMenu()
         };
         _trayIcon.MouseClick += TrayIconOnMouseClick;
+        _trayIcon.BalloonTipClicked += (_, _) =>
+        {
+            if (_popup is not { Visible: true })
+            {
+                TogglePopup();
+            }
+        };
+
+        _afterResetTimer.Tick += async (_, _) =>
+        {
+            _afterResetTimer.Stop();
+            _nextRetry = DateTime.MinValue;
+            await PollAsync();
+        };
 
         _pollTimer.Interval = 5 * 60 * 1000;
         _pollTimer.Tick += async (_, _) => await PollAsync();
@@ -68,6 +86,7 @@ public sealed class WidgetContext : ApplicationContext
             _lastSnapshot = snapshot;
             _state = WidgetState.Ok;
             _statusMessage = $"Updated {DateTime.Now:HH:mm:ss}";
+            HandleBlockEvent(_blockTracker.OnSnapshot(snapshot, DateTimeOffset.UtcNow));
             Render();
         }
         catch (Exception ex)
@@ -91,11 +110,60 @@ public sealed class WidgetContext : ApplicationContext
 
     private void OnTick()
     {
+        // While fetching fails, hold the clock event; the next good snapshot reports it instead.
+        if (_state == WidgetState.Ok)
+        {
+            HandleBlockEvent(_blockTracker.OnClock(DateTimeOffset.UtcNow));
+        }
+
         Render();
         if (_popup is { Visible: true })
         {
             _popup.Update(_lastSnapshot, _state, _statusMessage);
         }
+    }
+
+    private void HandleBlockEvent(BlockEvent blockEvent)
+    {
+        if (blockEvent == BlockEvent.None)
+        {
+            return;
+        }
+
+        if (blockEvent == BlockEvent.Ended)
+        {
+            // Fetch fresh numbers shortly after the reset (the backend may lag a few seconds).
+            _afterResetTimer.Stop();
+            _afterResetTimer.Start();
+        }
+
+        if (!_settings.NotifyOnBlockReset)
+        {
+            return;
+        }
+
+        var resetsAt = _blockTracker.KnownResetsAt?.LocalDateTime;
+        switch (blockEvent)
+        {
+            case BlockEvent.Ended:
+                ShowBlockNotification("5-hour block reset",
+                    "Your Claude usage limit is back to 0%.");
+                break;
+            case BlockEvent.Started:
+                ShowBlockNotification("New 5-hour block started",
+                    resetsAt is { } r1 ? $"This block resets at {r1:HH:mm}." : "A new usage block is running.");
+                break;
+            case BlockEvent.EndedAndStarted:
+                ShowBlockNotification("5-hour block reset",
+                    resetsAt is { } r2 ? $"A new block is already running; it resets at {r2:HH:mm}." : "A new usage block is running.");
+                break;
+        }
+    }
+
+    private void ShowBlockNotification(string title, string text)
+    {
+        // On Windows 10/11 this is shown as a native toast and kept in the notification center.
+        _trayIcon.ShowBalloonTip(5000, title, text, ToolTipIcon.Info);
     }
 
     private void Render()
@@ -113,7 +181,11 @@ public sealed class WidgetContext : ApplicationContext
                 break;
             case WidgetState.Ok when snapshot is not null:
                 var remaining = snapshot.TimeUntilFiveHourReset;
-                var text = $"Claude {snapshot.FiveHourPercent:F0}% · resets in {FormatDuration(remaining)}";
+                var text = !snapshot.HasActiveFiveHourBlock
+                    ? $"Claude {snapshot.FiveHourPercent:F0}% · no active block"
+                    : remaining <= TimeSpan.Zero
+                        ? "Claude · 5-hour block reset"
+                        : $"Claude {snapshot.FiveHourPercent:F0}% · resets in {FormatDuration(remaining)}";
                 _trayIcon.Text = TruncateTooltip(text);
                 var five = snapshot.FiveHourPercent;
                 var seven = snapshot.SevenDayPercent;
@@ -197,6 +269,17 @@ public sealed class WidgetContext : ApplicationContext
         var refresh = new ToolStripMenuItem("Refresh now");
         refresh.Click += async (_, _) => { _nextRetry = DateTime.MinValue; await PollAsync(); };
         menu.Items.Add(refresh);
+        var notify = new ToolStripMenuItem("Notify on block reset")
+        {
+            CheckOnClick = true,
+            Checked = _settings.NotifyOnBlockReset
+        };
+        notify.CheckedChanged += (_, _) =>
+        {
+            _settings.NotifyOnBlockReset = notify.Checked;
+            _settings.Save();
+        };
+        menu.Items.Add(notify);
         menu.Items.Add(new ToolStripSeparator());
         var exit = new ToolStripMenuItem("Exit");
         exit.Click += (_, _) => ExitThread();
@@ -214,6 +297,8 @@ public sealed class WidgetContext : ApplicationContext
     {
         _pollTimer.Stop();
         _uiTimer.Stop();
+        _afterResetTimer.Stop();
+        _afterResetTimer.Dispose();
         SystemEvents.PowerModeChanged -= OnPowerChanged;
         SystemEvents.SessionEnded -= OnSessionEnded;
         _popup?.Close();
